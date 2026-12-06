@@ -7,7 +7,7 @@
 固定在 CLI 输入框下方的实时状态仪表盘。以下完整功能适用于 `agy`，Codex 支持范围见下方说明：一眼看清当前模型、**订阅到期倒计时（如 `Pro 剩29天(01-04)`）**、Git 状态、上下文进度条、5h / Weekly 配额进度条、配置计数、实时工具活动、子代理与任务步骤进度。
 
 - **零运行时依赖**：每个 CLI 入口独立打包为单个 JavaScript 文件，运行时只需 Node.js
-- **纯本地运行**：读取 `agy` 的 `statusLine` stdin、本地会话记录、配置与 Git 状态，无外部网络请求
+- **纯本地运行**：读取 `agy` 的 stdin 与本地会话记录，或 Codex 提供的会话快照，并采集本地配置与 Git 状态；HUD 自身不发起外部网络请求
 - **双布局切换**：支持 `expanded`（多行完整 HUD）与 `compact`（紧凑模式）
 
 | 客户端 | 接入方式 | 支持内容 |
@@ -142,22 +142,40 @@ Codex 使用独立的 MCP 协议接入；不能直接把 agy 的 `statusLine.com
 
 ### 1. 构建并注册 MCP 服务
 
-先完成上面的 HTTPS 克隆与环境准备。在项目目录执行：
+需要 Node.js 20+、Bun、Git 和 Codex CLI；仅使用 Codex HUD 无需安装 `agy`。首次安装可以直接执行：
 
 ```bash
+git clone https://github.com/fbbin/antigravity-hub.git
+cd antigravity-hub
 bun run build
 codex mcp add antigravity-hub -- node "$PWD/dist/codex.js"
 codex features enable tui_extensions_statusline
 ```
 
+如果已经克隆项目，进入已有目录，从 `bun run build` 开始执行即可。
+
 `$PWD` 会在注册时展开为当前项目的绝对路径，路径包含空格也可用。注册命令把服务写入 Codex 用户配置；需在实际运行 Codex app-server 的机器上执行。如果 Codex 找不到 `node`，用 `command -v node` 获取绝对路径，再用它替换注册命令中的 `node`。
 
 ### 2. 重启 Codex 并选择提供器
 
-重新启动 Codex、新建会话，然后在输入框执行 `/statusline`：
+退出并重新启动 Codex，可以新建会话，也可以恢复当前项目的上一次会话：
+
+```bash
+# 在你的项目目录执行，恢复该目录最近的会话
+codex resume --last
+
+# 或手动选择当前目录的历史会话
+codex resume
+```
+
+找不到目标会话时，用 `codex resume --all` 查看所有目录的会话。恢复会话也会加载新注册的 MCP 服务，无需为启用 HUD 放弃原有上下文。
+
+进入会话后，在 Codex 输入框执行 `/statusline`：
 
 1. 选择 **Choose a status line provider**。
 2. 选择 **Antigravity Hub · Codex HUD**。
+
+这是 Codex 内部的斜杠命令，不是在终端 shell 中执行。
 
 也可以在已有 `~/.codex/config.toml` 的 `[tui]` 段中加入以下一行，下一次启动生效：
 
@@ -188,6 +206,18 @@ node ./dist/index.js config --toggle quota
 ```
 
 这些配置在下次资源刷新时读取。原生 UI 树会随终端主题配色，窄窗口自动换行；实际可显示的行数由 Codex 的底部空间决定。没有提供上下文或额度时隐藏对应模块。Codex 首版不展示工具活动、子代理、配置计数、时长或订阅到期日，也不会沿用 agy 的订阅日期。`--preview` 目前仅预览 agy 布局。
+
+默认两边共用配置，切换布局、进度条或相关显示开关会同时影响 Antigravity 与 Codex。如需分开设置，可给 Codex MCP 服务指定独立配置路径：
+
+```bash
+# 在本项目目录执行；将 /absolute/path 替换为实际绝对路径
+codex mcp add antigravity-hub --env AGY_HUB_CONFIG=/absolute/path/codex-hud.json -- node "$PWD/dist/codex.js"
+
+# 使用同一路径初始化和修改 Codex 专用配置
+AGY_HUB_CONFIG=/absolute/path/codex-hud.json node ./dist/index.js config --layout expanded
+```
+
+修改 MCP 注册后重启 Codex。后续调整这个独立配置文件即可，不会改变默认的 `~/.agy-hub/config.json`。
 
 ### 4. 排查与恢复默认状态栏
 
