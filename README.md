@@ -1,14 +1,21 @@
 # antigravity-hub
 
-> A real-time, zero-dependency statusline HUD for **Antigravity CLI (`agy`)**, inspired by [`jarrodwatts/claude-hud`](https://github.com/jarrodwatts/claude-hud).
+> A real-time, zero-dependency statusline HUD for **Antigravity CLI (`agy`) and Codex CLI**, inspired by [`jarrodwatts/claude-hud`](https://github.com/jarrodwatts/claude-hud).
 
-项目仓库名为 **antigravity-hub**；命令名仍为 `agy-hub`，配置目录仍为 `~/.agy-hub`。
+项目仓库名为 **antigravity-hub**；Antigravity 命令名为 `agy-hub`，Codex MCP 入口为 `codex-hub`，共用配置目录 `~/.agy-hub`。
 
-直接固定在 `agy` 输入框下方的实时状态仪表盘：一眼看清当前模型、**订阅到期倒计时（如 `Pro 剩29天(01-04)`）**、Git 状态、上下文进度条、5h / Weekly 配额进度条、配置计数、实时工具活动、子代理与任务步骤进度。
+固定在 CLI 输入框下方的实时状态仪表盘。以下完整功能适用于 `agy`，Codex 支持范围见下方说明：一眼看清当前模型、**订阅到期倒计时（如 `Pro 剩29天(01-04)`）**、Git 状态、上下文进度条、5h / Weekly 配额进度条、配置计数、实时工具活动、子代理与任务步骤进度。
 
-- **零运行时依赖**：构建为单个 JavaScript 文件，运行时只需 Node.js
+- **零运行时依赖**：每个 CLI 入口独立打包为单个 JavaScript 文件，运行时只需 Node.js
 - **纯本地运行**：读取 `agy` 的 `statusLine` stdin、本地会话记录、配置与 Git 状态，无外部网络请求
 - **双布局切换**：支持 `expanded`（多行完整 HUD）与 `compact`（紧凑模式）
+
+| 客户端 | 接入方式 | 支持内容 |
+| :--- | :--- | :--- |
+| Antigravity CLI | 外部 `statusLine` 命令 | 以下完整 HUD 功能 |
+| Codex CLI | 实验性 MCP 状态栏提供器 | 模型、思考档位、目录、Git、上下文、额度、会话标题、运行状态 |
+
+[安装 Antigravity HUD](#安装与启用) · [安装 Codex HUD](#codex-cli-安装与启用)
 
 ---
 
@@ -129,6 +136,69 @@ node ./dist/index.js config --expires 2027-01-04 --tier Pro
 
 ---
 
+## Codex CLI 安装与启用
+
+Codex 使用独立的 MCP 协议接入；不能直接把 agy 的 `statusLine.command` 配置复制过去。此功能按 **Codex CLI 0.174.0** 的[官方协议与示例](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)实现，该版本的自定义状态栏功能仍为实验性。
+
+### 1. 构建并注册 MCP 服务
+
+先完成上面的 HTTPS 克隆与环境准备。在项目目录执行：
+
+```bash
+bun run build
+codex mcp add antigravity-hub -- node "$PWD/dist/codex.js"
+codex features enable tui_extensions_statusline
+```
+
+`$PWD` 会在注册时展开为当前项目的绝对路径，路径包含空格也可用。注册命令把服务写入 Codex 用户配置；需在实际运行 Codex app-server 的机器上执行。如果 Codex 找不到 `node`，用 `command -v node` 获取绝对路径，再用它替换注册命令中的 `node`。
+
+### 2. 重启 Codex 并选择提供器
+
+重新启动 Codex、新建会话，然后在输入框执行 `/statusline`：
+
+1. 选择 **Choose a status line provider**。
+2. 选择 **Antigravity Hub · Codex HUD**。
+
+也可以在已有 `~/.codex/config.toml` 的 `[tui]` 段中加入以下一行，下一次启动生效：
+
+```toml
+[tui]
+status_line_provider = { server = "antigravity-hub", tool = "statusline" }
+```
+
+不要重复创建已有的 `[tui]` 段，也不要覆盖其他配置。
+
+### 3. 显示内容与配置
+
+展开模式示意（数据仅为演示）：
+
+```text
+[GPT-6.1-Sol (medium)] │ antigravity-hub │ git:(main* ↑1) │ Codex HUD development
+Context ███░░░░░░░ 26% (260K/1M) │ 5h █████░░░░░ 54% (resets in 2h 18m) │ Weekly ██░░░░░░░░ 15% (resets in 6d 21h) │ working
+```
+
+Codex 提供当前显示会话的快照，包含模型、思考档位、目录、上下文、可用额度和运行状态；Git 数据在该会话的工作目录本地采集。切换会话后使用新会话的快照，不读取其他会话的最近日志。多额度池按窗口时长分组，展示每组已用比例最高的一项；`5h` 与 `Weekly` 优先，最多两项。显示的是**已用比例**。
+
+沿用 `~/.agy-hub/config.json` 的布局、进度条、Git 以及模型/思考档位/上下文/额度/状态开关：
+
+```bash
+node ./dist/index.js config --layout compact
+node ./dist/index.js config --bar dots
+node ./dist/index.js config --toggle quota
+```
+
+这些配置在下次资源刷新时读取。原生 UI 树会随终端主题配色，窄窗口自动换行；实际可显示的行数由 Codex 的底部空间决定。没有提供上下文或额度时隐藏对应模块。Codex 首版不展示工具活动、子代理、配置计数、时长或订阅到期日，也不会沿用 agy 的订阅日期。`--preview` 目前仅预览 agy 布局。
+
+### 4. 排查与恢复默认状态栏
+
+- 提供器未出现：确认 `codex --version`，用 `codex features list` 检查 `tui_extensions_statusline` 已开启，并确认重启后 `codex mcp list` 中服务存在。可在 `/experimental` 中查看 **Custom status line**。
+- 服务启动失败：检查 Node.js 与 `dist/codex.js` 的绝对路径。协议诊断写入 stderr，stdout 仅用于 MCP JSON-RPC；不要在启动命令前插入会打印文字的脚本。
+- 运行中报错：关闭 `/statusline` 选择窗口后按 F2 查看告警；修复问题后重新选择提供器。
+- 更新代码：执行 `bun run build` 后需要重启 Codex 的 MCP 服务（通常重启 Codex）。修改 JSON 配置无需重新构建。
+- 恢复内置状态栏：在 `/statusline` 选择默认提供器，或将 `[tui]` 下的 `status_line_provider` 设置为 `"default"`。卸载本项目服务使用 `codex mcp remove antigravity-hub`。
+
+---
+
 ## CLI & Configuration
 
 ### 常用命令
@@ -217,6 +287,7 @@ AGY_HUB_CONFIG=/absolute/path/hud.json node ./dist/index.js config
 
 ```text
 src/
+├── codex/             # Codex MCP stdio 入口、协议、原生 UI 渲染与测试
 ├── index.ts           # CLI 入口（stdin 状态栏模式 / preview / init / config）
 ├── types.ts           # agy statusLine JSON Schema 与配置类型定义
 ├── config.ts          # ~/.agy-hub/config.json 读取、合并与保存
@@ -260,7 +331,7 @@ git pull --ff-only
 bun run build
 ```
 
-保持安装路径不变时，下次状态栏刷新会使用新产物。修改源码后也需要重新构建。
+保持安装路径不变时，agy 下次状态栏刷新会使用新产物；Codex 需要重启其 MCP 服务。修改源码后也需要重新构建。
 
 停用时，在 `agy` 中执行 `/statusline off`，或将设置中的 `statusLine.enabled` 改为 `false`。个人配置保存在 `~/.agy-hub/config.json`；停用不会自动删除配置。
 

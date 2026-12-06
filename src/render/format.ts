@@ -56,6 +56,16 @@ export function renderProgressBar(
   width: number,
   style: AgyHubConfig['barStyle'],
 ): string {
+  const { filled, empty } = progressBarParts(percent, width, style);
+  return colorByPercentUsed(percent)(filled) + c.gray(empty);
+}
+
+/** Unstyled segments for renderers that supply their own colors (such as Codex UI trees). */
+export function progressBarParts(
+  percent: number,
+  width: number,
+  style: AgyHubConfig['barStyle'],
+): { filled: string; empty: string } {
   const clamped = Math.max(0, Math.min(100, percent));
   const filledCount = Math.round((clamped / 100) * width);
   const emptyCount = Math.max(0, width - filledCount);
@@ -67,8 +77,7 @@ export function renderProgressBar(
         ? { filled: '━', empty: '─' }
         : { filled: '█', empty: '░' };
 
-  const colorFn = colorByPercentUsed(clamped);
-  return colorFn(chars.filled.repeat(filledCount)) + c.gray(chars.empty.repeat(emptyCount));
+  return { filled: chars.filled.repeat(filledCount), empty: chars.empty.repeat(emptyCount) };
 }
 
 export function formatQuotaBucketName(key: string): string {
