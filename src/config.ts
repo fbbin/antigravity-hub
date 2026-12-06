@@ -10,7 +10,7 @@ export const DEFAULT_CONFIG: AgyHubConfig = {
   subscription: {
     enabled: true,
     tier: 'Pro',
-    expiresAt: '2027-01-04',
+    expiresAt: '',
   },
   gitStatus: {
     enabled: true,

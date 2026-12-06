@@ -214,9 +214,7 @@ export function parseTranscript(transcriptPath?: string, agentState?: string): T
         lastLineWasPlanner = true;
 
         const isRunning = entry.status !== 'DONE';
-        if (isRunning) {
-          runningTools = [];
-        }
+        runningTools = [];
 
         for (const tc of entry.tool_calls) {
           const name = tc.name || '';
@@ -260,6 +258,10 @@ export function parseTranscript(transcriptPath?: string, agentState?: string): T
           status: 'running',
         });
       }
+    }
+
+    if (agentState && !['tool_use', 'working'].includes(agentState)) {
+      runningTools = [];
     }
 
     return {

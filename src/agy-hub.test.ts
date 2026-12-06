@@ -1,12 +1,18 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { DEFAULT_CONFIG } from './config.js';
 import { renderHud } from './render/index.js';
-import { computeSubscription } from './subscription.js';
+import { computeSubscription, isValidExpiryDate } from './subscription.js';
 import { parseTranscript } from './transcript.js';
 import type { RenderContext } from './types.js';
+
+const SAMPLE_CONFIG = {
+  ...DEFAULT_CONFIG,
+  subscription: { ...DEFAULT_CONFIG.subscription, expiresAt: '2027-01-04' },
+};
 
 function stripAnsi(str: string): string {
   return str.replace(/\x1b\[[0-9;]*m/g, '');
@@ -17,7 +23,7 @@ describe('computeSubscription', () => {
     const now = new Date(2026, 11, 6, 10, 7, 33); // 2026-12-06 local
     const info = computeSubscription(
       { plan_tier: 'Google AI Pro' },
-      DEFAULT_CONFIG,
+      SAMPLE_CONFIG,
       now,
     );
     expect(info).not.toBeNull();
@@ -28,14 +34,73 @@ describe('computeSubscription', () => {
 
   test('marks warn when <= 7 days and critical when <= 3 days', () => {
     const warnNow = new Date(2026, 11, 29, 12, 0, 0); // 6 days left
-    expect(computeSubscription({}, DEFAULT_CONFIG, warnNow)?.level).toBe('warn');
+    expect(computeSubscription({}, SAMPLE_CONFIG, warnNow)?.level).toBe('warn');
 
     const critNow = new Date(2027, 0, 2, 12, 0, 0); // 2 days left
-    expect(computeSubscription({}, DEFAULT_CONFIG, critNow)?.level).toBe('critical');
+    expect(computeSubscription({}, SAMPLE_CONFIG, critNow)?.level).toBe('critical');
+  });
+});
+
+describe('subscription validation', () => {
+  test('does not invent an expiry for a fresh installation', () => {
+    expect(computeSubscription({}, DEFAULT_CONFIG)).toBeNull();
+    expect(computeSubscription({ subscription: { remaining_days: 5 } }, DEFAULT_CONFIG)?.daysLeft).toBe(5);
+  });
+
+  test('validates leap years and rejects impossible or malformed dates', () => {
+    expect(isValidExpiryDate('2028-02-29')).toBe(true);
+    for (const value of ['2027-02-29', '2027-04-31', '2027-00-10', '2027-13-10', '2027-01-00', '2027-01-04junk', '2027-1-4']) {
+      expect(isValidExpiryDate(value)).toBe(false);
+      expect(computeSubscription({ subscription: { expires_at: value } }, DEFAULT_CONFIG)).toBeNull();
+    }
+    expect(computeSubscription({ subscription: { expires_at: '2027-01-04T12:00:00Z' } }, DEFAULT_CONFIG)?.dateLabel).toBe('01-04');
+  });
+
+  test('reports expiry today and in the past', () => {
+    expect(computeSubscription({}, SAMPLE_CONFIG, new Date(2027, 0, 4))?.text).toBe('Pro 今日到期(01-04)');
+    expect(computeSubscription({}, SAMPLE_CONFIG, new Date(2027, 0, 5))?.text).toBe('Pro 已过期1天(01-04)');
+  });
+
+  test('invalid CLI options fail without changing the configuration', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-cli-'));
+    const configPath = path.join(dir, 'config.json');
+    fs.writeFileSync(configPath, JSON.stringify(DEFAULT_CONFIG));
+    const original = fs.readFileSync(configPath, 'utf8');
+    try {
+      for (const args of [['--expires', '2027-02-29'], ['--path-levels', '1.5']]) {
+        const result = spawnSync(process.execPath, ['run', path.join(import.meta.dir, 'index.ts'), 'config', ...args], {
+          env: { ...process.env, AGY_HUB_CONFIG: configPath }, encoding: 'utf8',
+        });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('Invalid');
+        expect(fs.readFileSync(configPath, 'utf8')).toBe(original);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
 describe('parseTranscript', () => {
+  test('clears running tools when a newer planner response completes', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-transcript-'));
+    const file = path.join(dir, 'transcript.jsonl');
+    const running = { type: 'PLANNER_RESPONSE', status: 'RUNNING', tool_calls: [{ name: 'edit_file' }] };
+    try {
+      fs.writeFileSync(file, JSON.stringify(running) + '\n');
+      expect(parseTranscript(file, 'tool_use').runningTools).toHaveLength(1);
+      expect(parseTranscript(file, 'idle').runningTools).toEqual([]);
+      fs.appendFileSync(file, JSON.stringify({ ...running, status: 'DONE' }) + '\n');
+      const data = parseTranscript(file, 'working');
+      expect(data.runningTools).toEqual([]);
+      expect(data.completedToolCounts.Edit).toBe(1);
+      fs.appendFileSync(file, JSON.stringify({ ...running, tool_calls: [] }) + '\n');
+      expect(parseTranscript(file, 'working').runningTools).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('parses session start, tool counts, running tools, and update_steps todos', () => {
     const tmpFile = path.join(os.tmpdir(), `agy-hub-test-${Date.now()}.jsonl`);
     const lines = [
@@ -102,7 +167,7 @@ describe('renderHud', () => {
   test('renders expanded multi-line HUD with Pro 剩29天(01-04)', () => {
     const now = new Date(2026, 11, 6, 10, 7, 33);
     const stdin = {
-      cwd: '/Users/fbbin/projects/agy-hub',
+      cwd: '/tmp/agy-hub',
       title: 'agy-hub 开发',
       model: { display_name: 'Gemini 4 Neon (Medium)', effort: 'medium' },
       context_window: {
@@ -121,7 +186,7 @@ describe('renderHud', () => {
 
     const ctx: RenderContext = {
       stdin,
-      config: DEFAULT_CONFIG,
+      config: SAMPLE_CONFIG,
       git: { branch: 'main', isDirty: true, ahead: 1, behind: 0, staged: 0, modified: 1, untracked: 0 },
       transcript: {
         sessionStart: new Date(now.getTime() - 10 * 60 * 1000),
@@ -133,7 +198,7 @@ describe('renderHud', () => {
         ],
       },
       counts: { rules: 2, skills: 12, mcps: 9, hooks: 4 },
-      subscription: computeSubscription(stdin, DEFAULT_CONFIG, now),
+      subscription: computeSubscription(stdin, SAMPLE_CONFIG, now),
       now,
     };
 

@@ -6,7 +6,7 @@ import { getConfigCounts } from './counts.js';
 import { getGitStatus } from './git.js';
 import { renderHud } from './render/index.js';
 import { getWorkingDir, readStdin } from './stdin.js';
-import { computeSubscription } from './subscription.js';
+import { computeSubscription, isValidExpiryDate } from './subscription.js';
 import { parseTranscript, resolveTranscriptPath } from './transcript.js';
 import type { AgyHubConfig, AgyStdin, RenderContext } from './types.js';
 
@@ -59,6 +59,11 @@ function handleConfigCommand(args: string[]): void {
       modified = true;
       i++;
     } else if (arg === '--expires' && next) {
+      if (!isValidExpiryDate(next)) {
+        console.error('Invalid expiry date: expected a real calendar date in YYYY-MM-DD format');
+        process.exitCode = 1;
+        return;
+      }
       config.subscription.expiresAt = next;
       config.subscription.enabled = true;
       modified = true;
@@ -76,6 +81,10 @@ function handleConfigCommand(args: string[]): void {
       if (Number.isInteger(n) && n >= 1 && n <= 4) {
         config.pathLevels = n;
         modified = true;
+      } else {
+        console.error('Invalid path levels: expected an integer from 1 to 4');
+        process.exitCode = 1;
+        return;
       }
       i++;
     } else if (arg === '--toggle' && next) {
@@ -192,6 +201,7 @@ function runPreview(): void {
     },
     agent_state: 'working',
     plan_tier: 'Pro',
+    subscription: { expires_at: '2027-01-04' },
     sandbox: { enabled: true },
     artifact_count: 2,
     subagents: [

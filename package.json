@@ -21,5 +21,13 @@
     "hud",
     "cli"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fbbin/antigravity-hub.git"
+  },
+  "homepage": "https://github.com/fbbin/antigravity-hub#readme",
+  "bugs": {
+    "url": "https://github.com/fbbin/antigravity-hub/issues"
+  }
 }
