@@ -1,0 +1,25 @@
+{
+  "name": "agy-hub",
+  "version": "0.1.0",
+  "description": "A claude-hud inspired real-time statusline HUD for Antigravity CLI (agy)",
+  "type": "module",
+  "bin": {
+    "agy-hub": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "bun build src/index.ts --outfile dist/index.js --target node && chmod +x dist/index.js",
+    "test": "bun test",
+    "preview": "node dist/index.js --preview"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "antigravity",
+    "agy",
+    "statusline",
+    "hud",
+    "cli"
+  ],
+  "license": "MIT"
+}
